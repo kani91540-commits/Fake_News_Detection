@@ -7,9 +7,10 @@ import os
 import plotly.express as px
 from datetime import datetime
 
-# =========================================================
+
+# ============================================================
 # 1. PAGE CONFIGURATION
-# =========================================================
+# ============================================================
 
 st.set_page_config(
     page_title="NewsGuard AI | Fake News Detection",
@@ -19,9 +20,9 @@ st.set_page_config(
 )
 
 
-# =========================================================
-# 2. SESSION STATE
-# =========================================================
+# ============================================================
+# 2. SESSION STATE INITIALIZATION
+# ============================================================
 
 if "history" not in st.session_state:
     st.session_state.history = []
@@ -29,23 +30,24 @@ if "history" not in st.session_state:
 if "theme" not in st.session_state:
     st.session_state.theme = "Dark"
 
-if "current_page" not in st.session_state:
-    st.session_state.current_page = "Dashboard"
+if "navigate_to_detection" not in st.session_state:
+    st.session_state.navigate_to_detection = False
+
+if "navigation" not in st.session_state:
+    st.session_state.navigation = "Dashboard"
 
 
-# =========================================================
+# ============================================================
 # 3. THEME SETTINGS
-# =========================================================
+# ============================================================
 
 st.sidebar.markdown("## 🎨 Appearance")
 
 theme = st.sidebar.selectbox(
     "Choose Theme",
     ["Dark", "Light"],
-    index=["Dark", "Light"].index(st.session_state.theme)
+    key="theme"
 )
-
-st.session_state.theme = theme
 
 if theme == "Dark":
     BG = "#0B1120"
@@ -63,14 +65,12 @@ else:
     INPUT = "#FFFFFF"
 
 
-# =========================================================
+# ============================================================
 # 4. CUSTOM CSS
-# =========================================================
+# ============================================================
 
 st.markdown(f"""
 <style>
-
-/* Main application */
 
 .stApp {{
     background-color: {BG};
@@ -83,8 +83,6 @@ st.markdown(f"""
     max-width: 1500px;
 }}
 
-/* Sidebar */
-
 [data-testid="stSidebar"] {{
     background-color: {CARD};
     border-right: 1px solid {BORDER};
@@ -94,9 +92,7 @@ st.markdown(f"""
     color: {TEXT};
 }}
 
-/* Text */
-
-h1, h2, h3, h4, p, label {{
+h1, h2, h3, h4, label {{
     color: {TEXT};
 }}
 
@@ -104,25 +100,24 @@ p {{
     color: {MUTED};
 }}
 
-/* Header */
+/* HERO HEADER */
 
 .hero {{
     background: linear-gradient(
         120deg,
-        #172554 0%,
-        #1D4ED8 55%,
-        #2563EB 100%
+        #172554,
+        #1D4ED8,
+        #2563EB
     );
     padding: 35px;
     border-radius: 20px;
     margin-bottom: 25px;
-    color: white;
     box-shadow: 0 10px 30px rgba(37,99,235,0.15);
 }}
 
 .hero h1 {{
     color: white !important;
-    font-size: clamp(26px, 4vw, 40px);
+    font-size: clamp(25px, 4vw, 40px);
     font-weight: 800;
     margin-bottom: 8px;
 }}
@@ -132,7 +127,7 @@ p {{
     font-size: 16px;
 }}
 
-/* Cards */
+/* DASHBOARD CARDS */
 
 .metric-card {{
     background: {CARD};
@@ -165,7 +160,7 @@ p {{
     font-size: 24px;
 }}
 
-/* Section headings */
+/* SECTION HEADINGS */
 
 .section-heading {{
     font-size: 22px;
@@ -175,7 +170,7 @@ p {{
     margin-bottom: 15px;
 }}
 
-/* Result cards */
+/* PREDICTION RESULTS */
 
 .fake-result {{
     background: rgba(239,68,68,0.12);
@@ -199,9 +194,10 @@ p {{
     font-weight: 800;
 }}
 
-/* Buttons */
+/* BUTTONS */
 
-.stButton > button {{
+.stButton > button,
+.stDownloadButton > button {{
     border-radius: 10px;
     border: none;
     background: linear-gradient(90deg, #2563EB, #4F46E5);
@@ -209,16 +205,16 @@ p {{
     font-weight: 650;
     padding: 10px 20px;
     transition: all 0.2s ease;
-    width: 100%;
 }}
 
-.stButton > button:hover {{
+.stButton > button:hover,
+.stDownloadButton > button:hover {{
     transform: translateY(-2px);
     box-shadow: 0 5px 15px rgba(37,99,235,0.3);
     color: white;
 }}
 
-/* Input fields */
+/* INPUTS */
 
 .stTextArea textarea,
 .stTextInput input {{
@@ -228,22 +224,14 @@ p {{
     border-radius: 12px;
 }}
 
-/* Dataframe */
-
-[data-testid="stDataFrame"] {{
-    border: 1px solid {BORDER};
-    border-radius: 12px;
-    overflow: hidden;
-}}
-
-/* Expanders */
+/* EXPANDERS */
 
 [data-testid="stExpander"] {{
     border: 1px solid {BORDER};
     border-radius: 12px;
 }}
 
-/* Footer */
+/* FOOTER */
 
 .footer {{
     text-align: center;
@@ -254,7 +242,7 @@ p {{
     margin-top: 35px;
 }}
 
-/* Responsive layout */
+/* RESPONSIVE DESIGN */
 
 @media screen and (max-width: 768px) {{
 
@@ -313,9 +301,9 @@ p {{
 """, unsafe_allow_html=True)
 
 
-# =========================================================
-# 5. LOAD EXISTING ML MODEL
-# =========================================================
+# ============================================================
+# 5. LOAD MACHINE LEARNING MODEL
+# ============================================================
 
 @st.cache_resource
 def load_model():
@@ -352,40 +340,46 @@ try:
 
 except Exception as e:
 
-    st.error(f"Unable to load ML model: {e}")
+    st.error(f"Model loading error: {e}")
 
     st.info(
-        "Make sure all three pickle files are present "
-        "in the same folder as app.py."
+        "Ensure all three pickle files are in the "
+        "same folder as app.py."
     )
 
     st.stop()
 
 
-# =========================================================
+# ============================================================
 # 6. TEXT PREPROCESSING
-# =========================================================
+# ============================================================
 
 def preprocess_text(text):
 
     text = str(text).lower()
 
-    # Remove URLs
-    text = re.sub(r"http\S+|www\S+", "", text)
+    text = re.sub(
+        r"http\S+|www\S+",
+        "",
+        text
+    )
 
-    # Remove punctuation and special characters
-    text = re.sub(r"[^a-zA-Z\s]", " ", text)
+    text = re.sub(
+        r"[^a-zA-Z\s]",
+        " ",
+        text
+    )
 
-    # Tokenize without requiring downloaded NLTK sentence data
-    tokens = re.findall(r"[a-zA-Z]+", text)
+    tokens = re.findall(
+        r"[a-zA-Z]+",
+        text
+    )
 
-    # Remove stopwords
     tokens = [
         word for word in tokens
         if word not in stop_words and len(word) > 1
     ]
 
-    # Stemming
     tokens = [
         stemmer.stem(word)
         for word in tokens
@@ -394,9 +388,9 @@ def preprocess_text(text):
     return " ".join(tokens)
 
 
-# =========================================================
+# ============================================================
 # 7. PREDICTION FUNCTION
-# =========================================================
+# ============================================================
 
 def predict_news(news):
 
@@ -418,9 +412,9 @@ def predict_news(news):
     return "Unknown", "Unknown"
 
 
-# =========================================================
+# ============================================================
 # 8. COMMON HEADER
-# =========================================================
+# ============================================================
 
 def show_header(title, subtitle):
 
@@ -432,9 +426,10 @@ def show_header(title, subtitle):
     """, unsafe_allow_html=True)
 
 
-# =========================================================
+# ============================================================
 # 9. SIDEBAR NAVIGATION
-# =========================================================
+# IMPORTANT: FIXED NAVIGATION ORDER
+# ============================================================
 
 st.sidebar.markdown("""
 <div style="padding:10px 0 20px 0;">
@@ -452,6 +447,14 @@ INTELLIGENT NEWS ANALYSIS
 
 st.sidebar.markdown("---")
 
+# Update the radio widget state BEFORE creating the widget.
+if st.session_state.navigate_to_detection:
+
+    st.session_state.navigation = "News Detection"
+
+    st.session_state.navigate_to_detection = False
+
+
 page = st.sidebar.radio(
     "MAIN MENU",
     [
@@ -462,8 +465,6 @@ page = st.sidebar.radio(
     ],
     key="navigation"
 )
-
-st.session_state.current_page = page
 
 st.sidebar.markdown("---")
 
@@ -486,9 +487,9 @@ st.sidebar.caption(
 )
 
 
-# =========================================================
+# ============================================================
 # 10. DASHBOARD PAGE
-# =========================================================
+# ============================================================
 
 if page == "Dashboard":
 
@@ -510,8 +511,6 @@ if page == "Dashboard":
         if item["Prediction"] == "Real"
     )
 
-    # Dashboard metrics
-
     st.markdown(
         '<div class="section-heading">Overview</div>',
         unsafe_allow_html=True
@@ -520,6 +519,7 @@ if page == "Dashboard":
     c1, c2, c3, c4 = st.columns(4)
 
     with c1:
+
         st.markdown(f"""
         <div class="metric-card">
             <div class="metric-icon">📊</div>
@@ -529,6 +529,7 @@ if page == "Dashboard":
         """, unsafe_allow_html=True)
 
     with c2:
+
         st.markdown(f"""
         <div class="metric-card">
             <div class="metric-icon">🔴</div>
@@ -538,6 +539,7 @@ if page == "Dashboard":
         """, unsafe_allow_html=True)
 
     with c3:
+
         st.markdown(f"""
         <div class="metric-card">
             <div class="metric-icon">🟢</div>
@@ -547,6 +549,7 @@ if page == "Dashboard":
         """, unsafe_allow_html=True)
 
     with c4:
+
         st.markdown(f"""
         <div class="metric-card">
             <div class="metric-icon">⚙️</div>
@@ -557,7 +560,7 @@ if page == "Dashboard":
         </div>
         """, unsafe_allow_html=True)
 
-    # Charts
+    # Analytics charts
 
     st.markdown(
         '<div class="section-heading">Analytics Overview</div>',
@@ -589,8 +592,11 @@ if page == "Dashboard":
             )
 
             fig.update_layout(
-                template="plotly_dark" if theme == "Dark"
-                else "plotly_white",
+                template=(
+                    "plotly_dark"
+                    if theme == "Dark"
+                    else "plotly_white"
+                ),
                 paper_bgcolor="rgba(0,0,0,0)",
                 plot_bgcolor="rgba(0,0,0,0)",
                 font_color=TEXT
@@ -620,12 +626,18 @@ if page == "Dashboard":
                     "Fake": "#EF4444",
                     "Real": "#22C55E"
                 },
-                hover_data=["News Preview", "Date"]
+                hover_data=[
+                    "News Preview",
+                    "Date"
+                ]
             )
 
             fig2.update_layout(
-                template="plotly_dark" if theme == "Dark"
-                else "plotly_white",
+                template=(
+                    "plotly_dark"
+                    if theme == "Dark"
+                    else "plotly_white"
+                ),
                 paper_bgcolor="rgba(0,0,0,0)",
                 plot_bgcolor="rgba(0,0,0,0)",
                 font_color=TEXT
@@ -650,7 +662,7 @@ if page == "Dashboard":
         unsafe_allow_html=True
     )
 
-    a, b, c, d = st.columns(4)
+    columns = st.columns(4)
 
     workflow = [
         ("01", "Input News", "Enter a news article."),
@@ -659,7 +671,7 @@ if page == "Dashboard":
         ("04", "Prediction", "Classify the article.")
     ]
 
-    for column, item in zip([a, b, c, d], workflow):
+    for column, item in zip(columns, workflow):
 
         with column:
 
@@ -671,20 +683,29 @@ if page == "Dashboard":
             </div>
             """, unsafe_allow_html=True)
 
+    # QUICK ACCESS - FIXED
+
     st.markdown(
         '<div class="section-heading">Quick Access</div>',
         unsafe_allow_html=True
     )
 
-    if st.button("🚀 Start News Detection"):
+    if st.button(
+        "🚀 Start News Detection",
+        key="quick_access_button",
+        use_container_width=True
+    ):
 
-        st.session_state.navigation = "News Detection"
+        # Do not directly change the radio key here.
+        # Update a separate variable and rerun.
+        st.session_state.navigate_to_detection = True
+
         st.rerun()
 
 
-# =========================================================
+# ============================================================
 # 11. NEWS DETECTION PAGE
-# =========================================================
+# ============================================================
 
 elif page == "News Detection":
 
@@ -710,7 +731,9 @@ elif page == "News Detection":
 
         word_count = len(news_input.split())
 
-        st.caption(f"Current word count: {word_count}")
+        st.caption(
+            f"Current word count: {word_count}"
+        )
 
         submitted = st.form_submit_button(
             "🔍 Analyze News",
@@ -721,7 +744,9 @@ elif page == "News Detection":
 
         if not news_input.strip():
 
-            st.warning("Please enter a news article first.")
+            st.warning(
+                "Please enter a news article first."
+            )
 
         elif len(news_input.split()) < 5:
 
@@ -731,106 +756,118 @@ elif page == "News Detection":
 
         else:
 
-            with st.spinner(
-                "Analyzing article with your ML model..."
-            ):
+            try:
 
-                result, label = predict_news(news_input)
+                with st.spinner(
+                    "Analyzing article with your ML model..."
+                ):
 
-            if result is None:
+                    result, label = predict_news(news_input)
 
-                st.error(
-                    "The article does not contain enough "
-                    "usable text after preprocessing."
-                )
-
-            else:
-
-                # Save prediction in history
-
-                history_item = {
-                    "Date": datetime.now().strftime(
-                        "%d-%m-%Y %H:%M:%S"
-                    ),
-                    "Prediction": label,
-                    "Result": result,
-                    "Word Count": len(news_input.split()),
-                    "News Preview": news_input[:120].replace(
-                        "\n", " "
-                    )
-                }
-
-                st.session_state.history.append(
-                    history_item
-                )
-
-                st.markdown("---")
-
-                st.markdown(
-                    '<div class="section-heading">'
-                    'Analysis Result</div>',
-                    unsafe_allow_html=True
-                )
-
-                if label == "Fake":
-
-                    st.markdown("""
-                    <div class="fake-result">
-                        🔴 FAKE NEWS
-                    </div>
-                    """, unsafe_allow_html=True)
+                if result is None:
 
                     st.error(
-                        "The model classified this article as Fake News."
+                        "The article does not contain enough "
+                        "usable text after preprocessing."
                     )
 
                 else:
 
-                    st.markdown("""
-                    <div class="real-result">
-                        🟢 REAL NEWS
-                    </div>
-                    """, unsafe_allow_html=True)
+                    history_item = {
+                        "Date": datetime.now().strftime(
+                            "%d-%m-%Y %H:%M:%S"
+                        ),
+                        "Prediction": label,
+                        "Result": result,
+                        "Word Count": len(news_input.split()),
+                        "News Preview": news_input[:120].replace(
+                            "\n", " "
+                        )
+                    }
 
-                    st.success(
-                        "The model classified this article as Real News."
+                    st.session_state.history.append(
+                        history_item
                     )
 
-                col1, col2 = st.columns(2)
+                    st.markdown("---")
 
-                with col1:
-
-                    st.metric(
-                        "Article Word Count",
-                        len(news_input.split())
+                    st.markdown(
+                        '<div class="section-heading">'
+                        'Analysis Result</div>',
+                        unsafe_allow_html=True
                     )
 
-                with col2:
+                    if label == "Fake":
 
-                    st.metric(
-                        "Prediction",
-                        label
+                        st.markdown("""
+                        <div class="fake-result">
+                            🔴 FAKE NEWS
+                        </div>
+                        """, unsafe_allow_html=True)
+
+                        st.error(
+                            "The model classified this article as Fake News."
+                        )
+
+                    elif label == "Real":
+
+                        st.markdown("""
+                        <div class="real-result">
+                            🟢 REAL NEWS
+                        </div>
+                        """, unsafe_allow_html=True)
+
+                        st.success(
+                            "The model classified this article as Real News."
+                        )
+
+                    else:
+
+                        st.warning(
+                            "The model returned an unknown class."
+                        )
+
+                    col1, col2 = st.columns(2)
+
+                    with col1:
+
+                        st.metric(
+                            "Article Word Count",
+                            len(news_input.split())
+                        )
+
+                    with col2:
+
+                        st.metric(
+                            "Prediction",
+                            label
+                        )
+
+                    with st.expander(
+                        "View Preprocessed Text"
+                    ):
+
+                        st.write(
+                            preprocess_text(news_input)
+                        )
+
+                    st.info(
+                        "This prediction is based on patterns learned "
+                        "from the training dataset. It is not an "
+                        "independent fact-check or guarantee of truth. "
+                        "Verify important news with reliable sources."
                     )
 
-                with st.expander(
-                    "View Preprocessed Text"
-                ):
+            except Exception as e:
 
-                    st.write(
-                        preprocess_text(news_input)
-                    )
-
-                st.info(
-                    "This prediction is based on patterns learned "
-                    "from the training dataset. It is not an "
-                    "independent fact-check or guarantee of truth. "
-                    "Verify important news with reliable sources."
+                st.error(
+                    f"Prediction error: {e}"
                 )
 
 
-# =========================================================
+# ============================================================
 # 12. PREDICTION HISTORY PAGE
-# =========================================================
+# ============================================================
 
 elif page == "Prediction History":
 
@@ -851,8 +888,6 @@ elif page == "Prediction History":
         history_df = pd.DataFrame(
             st.session_state.history
         )
-
-        # Search and filter
 
         st.markdown(
             '<div class="section-heading">Search & Filter</div>',
@@ -898,15 +933,13 @@ elif page == "Prediction History":
             f"{len(history_df)} predictions"
         )
 
-        # Display table
-
         st.dataframe(
             filtered_df,
             use_container_width=True,
             hide_index=True
         )
 
-        # Download history
+        # Download CSV
 
         csv_data = filtered_df.to_csv(
             index=False
@@ -922,21 +955,25 @@ elif page == "Prediction History":
 
         st.markdown("---")
 
+        # Clear history
+
         if st.button(
             "🗑️ Clear Prediction History",
-            type="secondary"
+            key="clear_history"
         ):
 
             st.session_state.history = []
 
-            st.success("Prediction history cleared.")
+            st.success(
+                "Prediction history cleared."
+            )
 
             st.rerun()
 
 
-# =========================================================
+# ============================================================
 # 13. ABOUT PROJECT PAGE
-# =========================================================
+# ============================================================
 
 elif page == "About Project":
 
@@ -967,14 +1004,16 @@ elif page == "About Project":
     tech1, tech2, tech3 = st.columns(3)
 
     with tech1:
+
         st.markdown("""
         <div class="metric-card">
             <h3>🐍 Python</h3>
-            <p>Programming language</p>
+            <p>Programming Language</p>
         </div>
         """, unsafe_allow_html=True)
 
     with tech2:
+
         st.markdown("""
         <div class="metric-card">
             <h3>🧠 Scikit-learn</h3>
@@ -983,6 +1022,7 @@ elif page == "About Project":
         """, unsafe_allow_html=True)
 
     with tech3:
+
         st.markdown("""
         <div class="metric-card">
             <h3>📝 NLTK</h3>
@@ -1005,16 +1045,16 @@ elif page == "About Project":
     with st.expander("2. Text Preprocessing"):
 
         st.write(
-            "Text is converted to lowercase, URLs and "
-            "special characters are removed, stopwords "
-            "are filtered and stemming is applied."
+            "Text is converted to lowercase, URLs and special "
+            "characters are removed, stopwords are filtered "
+            "and stemming is applied."
         )
 
     with st.expander("3. Feature Extraction"):
 
         st.write(
-            "TF-IDF converts the processed text into "
-            "numerical features for Machine Learning."
+            "TF-IDF converts processed text into numerical "
+            "features for Machine Learning."
         )
 
     with st.expander("4. Machine Learning Prediction"):
@@ -1032,14 +1072,14 @@ elif page == "About Project":
     st.warning(
         "This is an educational Machine Learning project. "
         "Its predictions may be incorrect. A Real News prediction "
-        "does not independently verify the article, and a Fake News "
+        "does not independently verify an article, and a Fake News "
         "prediction does not prove that it is false."
     )
 
 
-# =========================================================
+# ============================================================
 # 14. FOOTER
-# =========================================================
+# ============================================================
 
 st.markdown("""
 <div class="footer">
